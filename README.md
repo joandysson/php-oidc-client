@@ -40,30 +40,24 @@ OIDC_SCOPES="openid profile email"
 SESSION_COOKIE_NAME=devot_session
 ```
 
-## Instalacao local
+## Instalacao
 
-Exemplo com `path repository`:
+Via Composer:
 
-```json
-{
-  "repositories": [
-    {
-      "type": "path",
-      "url": "../php-oidc-client",
-      "options": {
-        "symlink": true
-      }
-    }
-  ],
-  "require": {
-    "joandysson/php-oidc-client": "@dev"
-  }
-}
+```bash
+composer require joandysson/php-oidc-client
+```
+
+Se o projeto roda em Docker, execute o Composer dentro do container da aplicacao. Exemplo:
+
+```bash
+docker compose exec -T app composer require joandysson/php-oidc-client
+```
 ```
 
 ## Integracao minima
 
-1. Adicione a lib via composer path repository.
+1. Instale a lib via Composer.
 2. Registre `Joandysson\\OidcClient\\Middleware\\StartSessionMiddleware` no middleware global.
 3. Proteja web/admin e writes com `Joandysson\\OidcClient\\Middleware\\RequireOidcAuthMiddleware`.
 4. No seu controller, use `Joandysson\\OidcClient\\Service\\OidcAuthService` para:
