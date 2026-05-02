@@ -2,6 +2,7 @@
     "name": "joandysson/php-oidc-client",
     "description": "Local OIDC client helpers for scaffold-style PHP projects.",
     "type": "library",
+    "license": "MIT",
     "require": {
         "php": "^8.2",
         "guzzlehttp/guzzle": "^7.0"

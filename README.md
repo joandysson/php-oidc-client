@@ -8,6 +8,12 @@ Package Composer:
 joandysson/php-oidc-client
 ```
 
+Licenca:
+
+```text
+MIT
+```
+
 ## O que a lib entrega
 
 - `Joandysson\OidcClient\Service\OidcAuthService`
