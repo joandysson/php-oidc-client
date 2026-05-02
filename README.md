@@ -17,8 +17,13 @@ MIT
 ## O que a lib entrega
 
 - `Joandysson\OidcClient\Service\OidcAuthService`
+- `Joandysson\OidcClient\Service\OidcUrlService`
+- `Joandysson\OidcClient\Service\OidcSessionService`
+- `Joandysson\OidcClient\Service\OidcHttpService`
+- `Joandysson\OidcClient\Config\OidcClientConfig`
 - `Joandysson\OidcClient\Middleware\StartSessionMiddleware`
 - `Joandysson\OidcClient\Middleware\RequireOidcAuthMiddleware`
+- exceptions tipadas para configuracao, autenticacao e transporte
 
 ## O que fica no app consumidor
 
@@ -38,6 +43,10 @@ OIDC_CLIENT_SECRET=toolz
 OIDC_REDIRECT_URI=http://localhost:8081/auth/callback
 OIDC_SCOPES="openid profile email"
 SESSION_COOKIE_NAME=devot_session
+OIDC_LOCAL_LOGIN_PATH=/auth/login
+OIDC_REGISTER_PATH=/register
+OIDC_FORGOT_PASSWORD_PATH=/forgot-password
+OIDC_LOGOUT_PATH=/oauth/logout
 ```
 
 ## Instalacao
@@ -53,7 +62,6 @@ Se o projeto roda em Docker, execute o Composer dentro do container da aplicacao
 ```bash
 docker compose exec -T app composer require joandysson/php-oidc-client
 ```
-```
 
 ## Integracao minima
 
@@ -66,6 +74,31 @@ docker compose exec -T app composer require joandysson/php-oidc-client
    - carregar `userinfo`
    - manter a sessao local
    - limpar a sessao no logout
+   - montar URLs auxiliares para cadastro, reset e logout no Auth Central
+
+## Helpers adicionais
+
+O `OidcAuthService` tambem expoe:
+
+- `registerUrl(?string $clientId = null): string`
+- `forgotPasswordUrl(): string`
+- `providerLogoutUrl(?string $postLogoutRedirectUri = null): string`
+
+Esses helpers sao uteis quando o sistema consumidor quer manter uma tela propria de entrada, mas ainda encaminhar o usuario para as telas corretas do Auth Central.
+
+## Estrutura interna
+
+- `Config/`
+- `Exception/`
+- `Middleware/`
+- `Service/`
+- `Support/`
+
+Documentacao complementar:
+
+- `AGENTS.md`
+- `docs/AI_CONTEXT.md`
+- `docs/ARCHITECTURE.md`
 
 ## Assuncoes
 
