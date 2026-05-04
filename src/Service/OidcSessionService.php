@@ -33,6 +33,11 @@ class OidcSessionService
         $_SESSION[self::USER_SESSION_KEY] = $user;
     }
 
+    public function updateUser(array $user): void
+    {
+        $_SESSION[self::USER_SESSION_KEY] = $user;
+    }
+
     public function user(): ?array
     {
         $user = $_SESSION[self::USER_SESSION_KEY] ?? null;

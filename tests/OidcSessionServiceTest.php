@@ -19,6 +19,10 @@ final class OidcSessionServiceTest extends TestCase
         self::assertTrue($service->isAuthenticated());
         self::assertSame('1', $service->user()['sub']);
 
+        $service->updateUser(['sub' => '2', 'email' => 'updated@example.com']);
+        self::assertSame('2', $service->user()['sub']);
+        self::assertSame('updated@example.com', $service->user()['email']);
+
         $service->clearFlow();
         self::assertNull($service->flow());
 

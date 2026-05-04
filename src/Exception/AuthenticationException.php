@@ -29,4 +29,14 @@ class AuthenticationException extends OidcClientException
     {
         return new self('invalid_user_info');
     }
+
+    public static function missingRefreshToken(): self
+    {
+        return new self('missing_refresh_token');
+    }
+
+    public static function refreshSubjectMismatch(): self
+    {
+        return new self('refresh_subject_mismatch');
+    }
 }

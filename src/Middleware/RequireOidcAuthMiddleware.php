@@ -6,6 +6,7 @@ namespace Joandysson\OidcClient\Middleware;
 use App\Config\Request\Request;
 use App\Config\Response\HttpStatus;
 use App\Config\Response\Response;
+use Joandysson\OidcClient\Exception\OidcClientException;
 use Joandysson\OidcClient\Service\OidcAuthService;
 use Joandysson\OidcClient\Service\OidcUrlService;
 
@@ -28,7 +29,7 @@ class RequireOidcAuthMiddleware
             return null;
         }
 
-        if ($this->authService->isAuthenticated()) {
+        if ($this->hasAuthenticatedSession()) {
             return null;
         }
 
@@ -52,5 +53,20 @@ class RequireOidcAuthMiddleware
         return (new Response())
             ->setStatus(HttpStatus::FOUND)
             ->addHeader('Location', $loginUrl);
+    }
+
+    private function hasAuthenticatedSession(): bool
+    {
+        if (!$this->authService->isAuthenticated()) {
+            return false;
+        }
+
+        try {
+            return $this->authService->refreshIfNeeded() !== null;
+        } catch (OidcClientException) {
+            $this->authService->logout();
+
+            return false;
+        }
     }
 }

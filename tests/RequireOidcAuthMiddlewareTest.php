@@ -4,7 +4,9 @@ declare(strict_types=1);
 namespace Joandysson\OidcClient\Tests;
 
 use App\Config\Request\Request;
+use Joandysson\OidcClient\Exception\AuthenticationException;
 use Joandysson\OidcClient\Middleware\RequireOidcAuthMiddleware;
+use Joandysson\OidcClient\Service\OidcAuthService;
 
 final class RequireOidcAuthMiddlewareTest extends TestCase
 {
@@ -47,5 +49,61 @@ final class RequireOidcAuthMiddlewareTest extends TestCase
         self::assertSame(401, $response?->getStatus());
         self::assertSame('unauthenticated', $response?->getJson()['error']);
         self::assertSame('/auth/login?return_to=%2Fapi%2Fv1%2Fexplores', $response?->getJson()['login_url']);
+    }
+
+    public function testRefreshesProtectedSessionAndClearsItWhenRefreshFails(): void
+    {
+        $auth = new class extends OidcAuthService {
+            public int $refreshCalls = 0;
+            public bool $loggedOut = false;
+
+            public function isAuthenticated(): bool
+            {
+                return true;
+            }
+
+            public function refreshIfNeeded(int $leewaySeconds = 60): ?array
+            {
+                $this->refreshCalls++;
+                return ['sub' => '1'];
+            }
+
+            public function logout(): void
+            {
+                $this->loggedOut = true;
+            }
+        };
+
+        $middleware = new RequireOidcAuthMiddleware($auth);
+
+        self::assertNull($middleware(new Request('GET', '/admin')));
+        self::assertSame(1, $auth->refreshCalls);
+        self::assertFalse($auth->loggedOut);
+
+        $failingAuth = new class extends OidcAuthService {
+            public bool $loggedOut = false;
+
+            public function isAuthenticated(): bool
+            {
+                return true;
+            }
+
+            public function refreshIfNeeded(int $leewaySeconds = 60): ?array
+            {
+                throw AuthenticationException::missingRefreshToken();
+            }
+
+            public function logout(): void
+            {
+                $this->loggedOut = true;
+            }
+        };
+
+        $_SERVER['REQUEST_URI'] = '/admin';
+        $middleware = new RequireOidcAuthMiddleware($failingAuth);
+        $response = $middleware(new Request('GET', '/admin'));
+
+        self::assertSame(302, $response?->getStatus());
+        self::assertTrue($failingAuth->loggedOut);
     }
 }

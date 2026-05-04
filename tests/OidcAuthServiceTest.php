@@ -54,7 +54,7 @@ final class OidcAuthServiceTest extends TestCase
             public function token(array $form): array
             {
                 $this->tokenForm = $form;
-                return ['access_token' => 'jwt-token', 'refresh_token' => 'refresh-token'];
+                return ['access_token' => 'jwt-token', 'refresh_token' => 'refresh-token', 'expires_in' => 900];
             }
 
             public function userInfo(string $accessToken): array
@@ -70,8 +70,44 @@ final class OidcAuthServiceTest extends TestCase
         self::assertSame('/dashboard', $returnTo);
         self::assertSame('secret', $http->tokenForm['client_secret']);
         self::assertSame('jwt-token', $_SESSION[OidcSessionService::USER_SESSION_KEY]['access_token']);
+        self::assertGreaterThan(time(), $_SESSION[OidcSessionService::USER_SESSION_KEY]['expires_at']);
         self::assertNull($session->flow());
         self::assertTrue($service->isAuthenticated());
+    }
+
+    public function testHandleCallbackResultReturnsUserAndTokens(): void
+    {
+        $session = new OidcSessionService();
+        $session->storeFlow([
+            'state' => 'abc',
+            'code_verifier' => 'verifier',
+            'return_to' => '/dashboard',
+        ]);
+
+        $http = new class extends OidcHttpService {
+            public function __construct()
+            {
+            }
+
+            public function token(array $form): array
+            {
+                return ['access_token' => 'jwt-token', 'refresh_token' => 'refresh-token'];
+            }
+
+            public function userInfo(string $accessToken): array
+            {
+                return ['sub' => '1', 'email' => 'user@example.com', 'name' => 'User'];
+            }
+        };
+
+        $service = new OidcAuthService(new OidcClientConfig(), $session, $http, new OidcUrlService());
+        $result = $service->handleCallbackResult('code-123', 'abc');
+
+        self::assertSame('/dashboard', $result->returnTo);
+        self::assertSame('1', $result->user['sub']);
+        self::assertSame('jwt-token', $result->accessToken());
+        self::assertSame('refresh-token', $result->refreshToken());
+        self::assertSame('user@example.com', $result->claims()['email']);
     }
 
     public function testHandleCallbackSuccessWithoutClientSecret(): void
@@ -188,6 +224,138 @@ final class OidcAuthServiceTest extends TestCase
         $service->handleCallback('code', 'xyz');
     }
 
+    public function testRefreshUsesRefreshTokenAndUpdatesSession(): void
+    {
+        $session = new OidcSessionService();
+        $session->storeUser([
+            'sub' => '1',
+            'email' => 'old@example.com',
+            'name' => 'Old User',
+            'access_token' => 'old-access-token',
+            'refresh_token' => 'old-refresh-token',
+            'expires_at' => time() - 10,
+            'claims' => ['sub' => '1'],
+        ]);
+
+        $http = new class extends OidcHttpService {
+            public array $tokenForm = [];
+
+            public function __construct()
+            {
+            }
+
+            public function token(array $form): array
+            {
+                $this->tokenForm = $form;
+                return [
+                    'access_token' => 'new-access-token',
+                    'refresh_token' => 'new-refresh-token',
+                    'expires_in' => 600,
+                ];
+            }
+
+            public function userInfo(string $accessToken): array
+            {
+                return ['sub' => '1', 'email' => 'new@example.com', 'name' => 'New User'];
+            }
+        };
+
+        $service = new OidcAuthService(new OidcClientConfig(), $session, $http, new OidcUrlService());
+        $user = $service->refresh();
+
+        self::assertSame('refresh_token', $http->tokenForm['grant_type']);
+        self::assertSame('toolz', $http->tokenForm['client_id']);
+        self::assertSame('secret', $http->tokenForm['client_secret']);
+        self::assertSame('old-refresh-token', $http->tokenForm['refresh_token']);
+        self::assertSame('new-access-token', $user['access_token']);
+        self::assertSame('new-refresh-token', $user['refresh_token']);
+        self::assertSame('new@example.com', $user['email']);
+        self::assertGreaterThan(time(), $user['expires_at']);
+        self::assertSame($user, $_SESSION[OidcSessionService::USER_SESSION_KEY]);
+    }
+
+    public function testRefreshIfNeededSkipsValidSessionAndRefreshesExpiredSession(): void
+    {
+        $session = new OidcSessionService();
+        $session->storeUser([
+            'sub' => '1',
+            'access_token' => 'valid-access-token',
+            'refresh_token' => 'refresh-token',
+            'expires_at' => time() + 3600,
+        ]);
+
+        $http = new class extends OidcHttpService {
+            public int $tokenCalls = 0;
+
+            public function __construct()
+            {
+            }
+
+            public function token(array $form): array
+            {
+                $this->tokenCalls++;
+                return ['access_token' => 'refreshed-access-token', 'expires_in' => 600];
+            }
+
+            public function userInfo(string $accessToken): array
+            {
+                return ['sub' => '1', 'email' => 'user@example.com'];
+            }
+        };
+
+        $service = new OidcAuthService(new OidcClientConfig(), $session, $http, new OidcUrlService());
+
+        self::assertSame('valid-access-token', $service->refreshIfNeeded()['access_token']);
+        self::assertSame(0, $http->tokenCalls);
+
+        $session->updateUser([
+            'sub' => '1',
+            'access_token' => 'expired-access-token',
+            'refresh_token' => 'refresh-token',
+            'expires_at' => time() - 1,
+        ]);
+
+        self::assertSame('refreshed-access-token', $service->refreshIfNeeded()['access_token']);
+        self::assertSame(1, $http->tokenCalls);
+    }
+
+    public function testRefreshRejectsMissingTokenAndSubjectMismatch(): void
+    {
+        $session = new OidcSessionService();
+        $session->storeUser(['sub' => '1']);
+        $service = new OidcAuthService(new OidcClientConfig(), $session, new OidcHttpService(), new OidcUrlService());
+
+        try {
+            $service->refresh();
+            self::fail('Expected exception');
+        } catch (AuthenticationException $exception) {
+            self::assertSame('missing_refresh_token', $exception->getMessage());
+        }
+
+        $session->updateUser(['sub' => '1', 'refresh_token' => 'refresh-token']);
+        $http = new class extends OidcHttpService {
+            public function __construct()
+            {
+            }
+
+            public function token(array $form): array
+            {
+                return ['access_token' => 'new-access-token', 'expires_in' => 600];
+            }
+
+            public function userInfo(string $accessToken): array
+            {
+                return ['sub' => '2', 'email' => 'other@example.com'];
+            }
+        };
+
+        $service = new OidcAuthService(new OidcClientConfig(), $session, $http, new OidcUrlService());
+
+        $this->expectException(AuthenticationException::class);
+        $this->expectExceptionMessage('refresh_subject_mismatch');
+        $service->refresh();
+    }
+
     public function testHelperUrlsAndLogoutProxyToServices(): void
     {
         $service = new OidcAuthService();
@@ -203,5 +371,22 @@ final class OidcAuthServiceTest extends TestCase
 
         self::assertNull($service->currentUser());
         self::assertFalse($service->isAuthenticated());
+    }
+
+    public function testReturnToHelperUrlsUseRealAuthorizeFlow(): void
+    {
+        $service = new OidcAuthService();
+
+        $registerUrl = $service->registerUrlForReturnTo('/dashboard');
+        self::assertStringStartsWith('http://localhost/register?client_id=toolz&return_to=', $registerUrl);
+        self::assertNotEmpty($_SESSION[OidcSessionService::AUTH_SESSION_KEY]['state']);
+        self::assertStringContainsString('state%3D', $registerUrl);
+        self::assertStringContainsString('code_challenge%3D', $registerUrl);
+
+        $profileUrl = $service->profileUrlForReturnTo('/settings/profile');
+        self::assertStringStartsWith('http://localhost/me/profile?return_to=', $profileUrl);
+
+        $forgotPasswordUrl = $service->forgotPasswordUrlForReturnTo('/dashboard');
+        self::assertStringStartsWith('http://localhost/forgot-password?return_to=', $forgotPasswordUrl);
     }
 }

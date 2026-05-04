@@ -73,14 +73,44 @@ docker compose exec -T app composer require joandysson/php-oidc-client
    - trocar `code` por token
    - carregar `userinfo`
    - manter a sessao local
+   - renovar token com `refresh_token` quando necessario
    - limpar a sessao no logout
    - montar URLs auxiliares para cadastro, reset e logout no Auth Central
+
+## Refresh token
+
+O `OidcAuthService` armazena `expires_in`, `expires_at`, `access_token` e `refresh_token` na sessao local apos o
+callback. Para renovar tokens:
+
+- `refresh(): array` forca `grant_type=refresh_token`, atualiza `userinfo` e substitui os tokens na sessao.
+- `refreshIfNeeded(int $leewaySeconds = 60): ?array` renova apenas quando o access token esta vencido, perto de
+  vencer ou quando a sessao antiga nao possui `expires_at`.
+
+O `RequireOidcAuthMiddleware` chama `refreshIfNeeded()` antes de liberar uma rota protegida. Se a renovacao falhar,
+ele limpa a sessao local e redireciona para o login ou retorna `401` em APIs.
+
+## Callback e URLs com retorno
+
+Para manter compatibilidade, `handleCallback()` continua retornando apenas o `return_to`. Quando o app consumidor
+precisar do usuario e tokens no mesmo passo, use:
+
+- `handleCallbackResult(?string $code, ?string $state): OidcCallbackResult`
+- `currentUserOrRefresh(int $leewaySeconds = 60): ?array`
+
+Para telas do Auth Central que precisam voltar ao sistema consumidor pelo fluxo OIDC, use:
+
+- `registerUrlForReturnTo(string $returnTo, ?string $clientId = null): string`
+- `forgotPasswordUrlForReturnTo(string $returnTo): string`
+- `profileUrlForReturnTo(string $returnTo): string`
+
+Esses helpers usam `authorizeUrl()` internamente para criar `state` e PKCE reais antes de montar o `return_to`.
 
 ## Helpers adicionais
 
 O `OidcAuthService` tambem expoe:
 
 - `registerUrl(?string $clientId = null): string`
+- `profileUrlForReturnTo(string $returnTo): string`
 - `forgotPasswordUrl(): string`
 - `providerLogoutUrl(?string $postLogoutRedirectUri = null): string`
 

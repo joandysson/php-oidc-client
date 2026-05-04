@@ -25,6 +25,7 @@ final class OidcUrlServiceTest extends TestCase
 
         self::assertSame('http://localhost/register?client_id=toolz', $service->register());
         self::assertSame('http://localhost/forgot-password', $service->forgotPassword());
+        self::assertSame('http://localhost/me/profile', $service->profile());
         self::assertSame(
             'http://localhost/oauth/logout?client_id=toolz&post_logout_redirect_uri=http%3A%2F%2Flocalhost%3A8081%2F',
             $service->providerLogout()
@@ -37,5 +38,21 @@ final class OidcUrlServiceTest extends TestCase
 
         self::assertSame('/auth/login?return_to=%2Fadmin', $service->localLogin('/admin'));
         self::assertSame('/auth/login?return_to=%2F', $service->localLogin('//evil.test'));
+    }
+
+    public function testBuildsProviderReturnToHelpers(): void
+    {
+        $service = new OidcUrlService(new OidcClientConfig());
+        $authorizeUrl = 'http://localhost/oauth/authorize?client_id=toolz&state=abc';
+
+        self::assertSame('/oauth/authorize?client_id=toolz&state=abc', $service->providerPathWithQuery($authorizeUrl));
+        $expectedRegisterUrl = 'http://localhost/register?client_id=toolz'
+            . '&return_to=%2Foauth%2Fauthorize%3Fclient_id%3Dtoolz%26state%3Dabc';
+
+        self::assertSame($expectedRegisterUrl, $service->withReturnTo(
+            $service->register(),
+            $service->providerPathWithQuery($authorizeUrl)
+        ));
+        self::assertNull($service->providerPathWithQuery('not-a-url'));
     }
 }

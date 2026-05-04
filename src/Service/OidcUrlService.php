@@ -34,6 +34,11 @@ class OidcUrlService
         return $this->config->issuer() . $this->config->forgotPasswordPath();
     }
 
+    public function profile(): string
+    {
+        return $this->config->issuer() . '/me/profile';
+    }
+
     public function providerLogout(?string $postLogoutRedirectUri = null): string
     {
         return $this->withQuery($this->config->issuer() . $this->config->logoutPath(), [
@@ -49,6 +54,28 @@ class OidcUrlService
         return $this->withQuery($this->config->localLoginPath(), ['return_to' => ReturnUrl::sanitize($returnTo)]);
     }
 
+    public function providerPathWithQuery(string $url): ?string
+    {
+        $parts = parse_url($url);
+        $path = is_array($parts) ? ($parts['path'] ?? null) : null;
+        $query = is_array($parts) ? ($parts['query'] ?? null) : null;
+
+        if (!is_string($path) || $path === '' || !str_starts_with($path, '/')) {
+            return null;
+        }
+
+        return $path . (is_string($query) && $query !== '' ? '?' . $query : '');
+    }
+
+    public function withReturnTo(string $url, ?string $returnTo): string
+    {
+        if ($returnTo === null || $returnTo === '') {
+            return $url;
+        }
+
+        return $this->withQuery($url, ['return_to' => $returnTo]);
+    }
+
     private function withQuery(string $url, array $query): string
     {
         $query = array_filter($query, static fn (mixed $value): bool => $value !== null && $value !== '');
@@ -56,6 +83,6 @@ class OidcUrlService
             return $url;
         }
 
-        return $url . '?' . http_build_query($query);
+        return $url . (str_contains($url, '?') ? '&' : '?') . http_build_query($query);
     }
 }
